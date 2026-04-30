@@ -1,0 +1,144 @@
+### Payments Microservice — REST Client Test File
+### VS Code REST Client extension se yeh file directly run kar sakte hain
+### Install: "REST Client" by Huachao Mao (VS Code extension)
+
+# Base URL — server locally chal raha hai
+@baseUrl = http://localhost:8080
+
+# API Key — .env file mein jo set kiya woh yahan dalo
+@apiKey = your_strong_api_key_here
+
+# Razorpay Order ID — CreateOrder response se copy karo
+@razorpayOrderId = order_XXXXXXXXXXXXXXX
+
+###
+# 1. HEALTH CHECK — Server aur database status check karo
+# No authentication required — sab ko accessible hona chahiye
+GET {{baseUrl}}/health
+
+###
+# 2. CREATE ORDER — Naya Razorpay order banao
+# X-API-Key header required hai authentication ke liye
+# Amount 500 rupees (50000 paise) hai
+POST {{baseUrl}}/api/v1/orders
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "amount": 50000,
+  "currency": "INR",
+  "idempotency_key": "unique-key-001"
+}
+
+###
+# 3. CREATE ORDER — Idempotency test (same key se dobara bhejo — same response milna chahiye)
+# Same idempotency_key use karo — naya order nahi banana chahiye
+POST {{baseUrl}}/api/v1/orders
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "amount": 50000,
+  "currency": "INR",
+  "idempotency_key": "unique-key-001"
+}
+
+###
+# 4. CREATE ORDER — Minimum amount test (99 paise — fail hona chahiye)
+POST {{baseUrl}}/api/v1/orders
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "amount": 99,
+  "currency": "INR"
+}
+
+###
+# 5. CREATE ORDER — Large amount (1 lakh rupees)
+POST {{baseUrl}}/api/v1/orders
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "amount": 10000000,
+  "currency": "INR"
+}
+
+###
+# 6. VERIFY PAYMENT — Frontend se payment complete hone ke baad yeh call hota hai
+# razorpay_order_id, razorpay_payment_id aur razorpay_signature Razorpay checkout se milte hain
+POST {{baseUrl}}/api/v1/payments/verify
+Content-Type: application/json
+X-API-Key: {{apiKey}}
+
+{
+  "razorpay_order_id": "order_XXXXXXXXXXXXXXX",
+  "razorpay_payment_id": "pay_XXXXXXXXXXXXXXXX",
+  "razorpay_signature": "your_hmac_sha256_signature_here"
+}
+
+###
+# 7. GET PAYMENT STATUS — Order ki current status check karo
+# :order_id mein Razorpay order ID dalo (rzp format wala, hamara UUID nahi)
+GET {{baseUrl}}/api/v1/payments/order_XXXXXXXXXXXXXXX
+X-API-Key: {{apiKey}}
+
+###
+# 8. WEBHOOK TEST — Razorpay payment captured event simulate karo
+# Production mein yeh Razorpay khud bhejta hai — test mein manually bhejo
+# Note: Signature verification tab hi kaam karega jab WEBHOOK_SECRET set ho
+POST {{baseUrl}}/api/v1/webhook
+Content-Type: application/json
+X-Razorpay-Signature: test_signature_replace_with_real_one
+
+{
+  "entity": "event",
+  "account_id": "acc_XXXXXXXXXXXXXXX",
+  "event": "payment.captured",
+  "contains": ["payment"],
+  "payload": {
+    "payment": {
+      "entity": {
+        "id": "pay_XXXXXXXXXXXXXXXX",
+        "order_id": "order_XXXXXXXXXXXXXXX",
+        "status": "captured",
+        "amount": 50000,
+        "currency": "INR"
+      }
+    }
+  }
+}
+
+###
+# 9. WEBHOOK TEST — Payment failed event simulate karo
+POST {{baseUrl}}/api/v1/webhook
+Content-Type: application/json
+X-Razorpay-Signature: test_signature_replace_with_real_one
+
+{
+  "entity": "event",
+  "account_id": "acc_XXXXXXXXXXXXXXX",
+  "event": "payment.failed",
+  "contains": ["payment"],
+  "payload": {
+    "payment": {
+      "entity": {
+        "id": "pay_XXXXXXXXXXXXXXXX",
+        "order_id": "order_XXXXXXXXXXXXXXX",
+        "status": "failed",
+        "amount": 50000,
+        "currency": "INR"
+      }
+    }
+  }
+}
+
+###
+# 10. UNAUTHORIZED TEST — API key ke bina call karo — 401 milna chahiye
+GET {{baseUrl}}/api/v1/payments/order_XXXXXXXXXXXXXXX
+
+###
+# 11. WRONG API KEY TEST — Galat key se call karo — 401 milna chahiye
+GET {{baseUrl}}/api/v1/payments/order_XXXXXXXXXXXXXXX
+X-API-Key: wrong_key_here

@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payments Microservice - End-to-End Hinglish Guide</title>
+  <style>
+    @page { margin: 22mm 18mm; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      line-height: 1.5;
+      color: #151515;
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 32px;
+      background: #ffffff;
+    }
+    h1 { font-size: 30px; margin: 0 0 8px; }
+    h2 { font-size: 21px; margin-top: 30px; border-bottom: 1px solid #dddddd; padding-bottom: 6px; }
+    h3 { font-size: 16px; margin-top: 22px; }
+    p, li { font-size: 12.5px; }
+    .subtitle { color: #555555; font-size: 14px; margin-bottom: 28px; }
+    code, pre {
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      background: #f6f8fa;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+    }
+    code { padding: 1px 4px; }
+    pre { padding: 12px; overflow-wrap: break-word; white-space: pre-wrap; font-size: 11px; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 12px; }
+    th, td { border: 1px solid #dddddd; padding: 7px; vertical-align: top; }
+    th { background: #f3f4f6; text-align: left; }
+    .note {
+      border-left: 4px solid #2563eb;
+      background: #eff6ff;
+      padding: 10px 12px;
+      margin: 14px 0;
+      font-size: 12.5px;
+    }
+    .flow {
+      background: #fbfbfb;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 14px;
+    }
+    .page-break { page-break-before: always; }
+  </style>
+</head>
+<body>
+  <h1>Payments Microservice - End-to-End Hinglish Guide</h1>
+  <p class="subtitle">Zero se samjho: microservice kya hai, yeh payment service kaise kaam karti hai, har file kya karti hai, Go kyun use hua, aur API flow kya hai.</p>
+
+  <h2>1. Microservice Kya Hoti Hai?</h2>
+  <p>Microservice ka simple matlab hai: ek chhoti independent service jo ek specific kaam karti hai.</p>
+  <ul>
+    <li><code>user-service</code>: login/signup/user profile handle karegi</li>
+    <li><code>order-service</code>: cart/order creation handle karegi</li>
+    <li><code>payments-service</code>: payment create/verify/status handle karegi</li>
+    <li><code>notification-service</code>: SMS/email/WhatsApp bhejegi</li>
+  </ul>
+  <p>Is project mein <code>payments-service</code> sirf payments ke kaam ke liye banayi gayi hai. Iska kaam Razorpay se baat karna, payment order banana, payment verify karna, aur payment ka status database mein maintain karna hai.</p>
+
+  <h2>2. Yeh Service Meri Application Mein Kis Kaam Aayegi?</h2>
+  <p>Agar tumhari app ecommerce, subscription, booking, recharge, wallet, course-selling, SaaS billing, ya paid feature unlock karti hai, to payment flow chahiye hota hai.</p>
+  <p>Frontend directly Razorpay secret key use nahi kar sakta, kyunki secret browser mein expose ho jayega. Isliye backend microservice chahiye:</p>
+  <ol>
+    <li>Frontend bolta hai: "500 rupaye ka order create karo."</li>
+    <li>Payments service Razorpay mein order create karti hai.</li>
+    <li>Razorpay ek <code>razorpay_order_id</code> deta hai.</li>
+    <li>Frontend Razorpay Checkout open karta hai.</li>
+    <li>User payment karta hai.</li>
+    <li>Razorpay frontend ko payment id aur signature deta hai.</li>
+    <li>Frontend payments service ko verify karne bhejta hai.</li>
+    <li>Service signature verify karke DB mein order ko <code>paid</code> mark karti hai.</li>
+    <li>Razorpay webhook bhi bhejta hai, jisse backend ko final confirmation mil sakti hai.</li>
+  </ol>
+
+  <h2>3. Tech Stack</h2>
+  <ul>
+    <li>Go/Golang: backend service language</li>
+    <li>Gin: HTTP API framework</li>
+    <li>PostgreSQL: payment/order data store karne ke liye database</li>
+    <li>pgx: Go se PostgreSQL connect karne ka driver</li>
+    <li>Razorpay Go SDK: Razorpay API call karne ke liye</li>
+    <li>godotenv: <code>.env</code> file se config load karne ke liye</li>
+  </ul>
+  <p><code>go.mod</code> ke hisaab se module name <code>payments-service</code> hai aur Go version <code>1.23</code> set hai.</p>
+
+  <h2>4. Go/Golang Mein Kyun Likhi Gayi?</h2>
+  <ul>
+    <li>Fast startup aur low memory usage</li>
+    <li>High concurrency: bahut saare HTTP requests efficiently handle kar sakta hai</li>
+    <li>Strong typing: request/response models clear rehte hain</li>
+    <li>Simple deployment: compiled binary ban sakti hai</li>
+    <li>Backend/microservice ecosystem strong hai</li>
+    <li><code>context</code> support: request timeout/cancellation handle karna easy</li>
+  </ul>
+  <p>Payments mein reliability important hoti hai. Go simple, predictable aur production services ke liye kaafi common hai.</p>
+
+  <h2>5. Project Structure</h2>
+  <pre>payments-service/
+├── main.go
+├── config/config.go
+├── db/postgres.go
+├── handlers/order.go
+├── handlers/payment.go
+├── handlers/webhook.go
+├── middleware/auth.go
+├── models/order.go
+├── services/payment.go
+├── services/razorpay.go
+├── README.md
+├── test_api.http
+├── go.mod
+└── go.sum</pre>
+  <p>High-level split: <code>main.go</code> app start karta hai, <code>config</code> env load karta hai, <code>db</code> database handle karta hai, <code>models</code> data structures define karta hai, <code>handlers</code> HTTP layer hai, <code>services</code> business logic hai, aur <code>middleware</code> auth/logging/CORS/recovery handle karta hai.</p>
+
+  <h2>6. Request Flow: Layer by Layer</h2>
+  <pre class="flow">Client/Frontend
+    ↓ HTTP request
+Gin Router in main.go
+    ↓ middleware
+Handler
+    ↓
+PaymentService
+    ↓
+RazorpayService + PostgreSQL
+    ↓
+JSON response</pre>
+  <p>Handler ka kaam HTTP samajhna hai. Service ka kaam actual business decision lena hai. DB layer ka kaam database connection/tables handle karna hai.</p>
+
+  <h2>7. main.go - Service Ka Entry Point</h2>
+  <p><code>main.go</code> woh file hai jahan se program start hota hai.</p>
+  <ol>
+    <li><code>config.Load()</code> se environment variables load karta hai.</li>
+    <li><code>db.New(cfg.DatabaseURL)</code> se PostgreSQL connect karta hai.</li>
+    <li><code>database.InitSchema(...)</code> se required tables create karta hai.</li>
+    <li>Razorpay service, Payment service, aur HTTP handlers banata hai.</li>
+    <li>Gin router aur middleware setup karta hai.</li>
+    <li>Routes define karta hai.</li>
+    <li>HTTP server start karta hai.</li>
+    <li>Shutdown signal aane par graceful shutdown karta hai.</li>
+  </ol>
+  <div class="note">Webhook route API key middleware ke bahar hai, kyunki webhook Razorpay se aata hai. Uski security Razorpay signature se hoti hai.</div>
+
+  <h2>8. config/config.go - Environment Config</h2>
+  <table>
+    <tr><th>Variable</th><th>Kaam</th></tr>
+    <tr><td><code>RAZORPAY_KEY_ID</code></td><td>Razorpay public key id</td></tr>
+    <tr><td><code>RAZORPAY_KEY_SECRET</code></td><td>Razorpay secret key</td></tr>
+    <tr><td><code>WEBHOOK_SECRET</code></td><td>Webhook signature verify karne ke liye</td></tr>
+    <tr><td><code>DATABASE_URL</code></td><td>PostgreSQL connection string</td></tr>
+    <tr><td><code>PORT</code></td><td>Server port, default <code>8080</code></td></tr>
+    <tr><td><code>API_KEY</code></td><td>Internal API authentication key</td></tr>
+  </table>
+  <p><code>RAZORPAY_KEY_ID</code> aur <code>RAZORPAY_KEY_SECRET</code> missing ho to service start nahi hogi. <code>WEBHOOK_SECRET</code> ya <code>API_KEY</code> missing ho to warning aayegi aur respective verification/authentication disabled ho jayegi.</p>
+
+  <h2>9. db/postgres.go - Database Connection Aur Schema</h2>
+  <p>Yeh file PostgreSQL se connection pool banati hai, DB ping karti hai, schema initialize karti hai, health check karti hai, aur shutdown par pool close karti hai.</p>
+  <h3>orders table</h3>
+  <pre>CREATE TABLE IF NOT EXISTS orders (
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  amount              BIGINT NOT NULL,
+  currency            VARCHAR(10) DEFAULT 'INR',
+  razorpay_order_id   VARCHAR(100) UNIQUE,
+  razorpay_payment_id VARCHAR(100),
+  status              VARCHAR(20) DEFAULT 'created',
+  created_at          TIMESTAMP DEFAULT NOW(),
+  updated_at          TIMESTAMP DEFAULT NOW()
+);</pre>
+  <p>Yeh table har payment order store karti hai. Status values: <code>created</code>, <code>paid</code>, <code>failed</code>, <code>refunded</code>.</p>
+  <h3>idempotency_keys table</h3>
+  <pre>CREATE TABLE IF NOT EXISTS idempotency_keys (
+  key        VARCHAR(255) PRIMARY KEY,
+  order_id   UUID NOT NULL,
+  created_at TIMESTAMP DEFAULT NOW()
+);</pre>
+  <p>Idempotency ka matlab: agar client same request repeat kar de, to duplicate Razorpay order create na ho.</p>
+
+  <h2>10. models/order.go - Data Structures</h2>
+  <p>Yeh file request, response, DB model aur webhook payload ke structs define karti hai.</p>
+  <table>
+    <tr><th>Struct</th><th>Kaam</th></tr>
+    <tr><td><code>Order</code></td><td>DB order record ka Go representation</td></tr>
+    <tr><td><code>CreateOrderRequest</code></td><td>Frontend se create order request</td></tr>
+    <tr><td><code>CreateOrderResponse</code></td><td>Order create hone ke baad response</td></tr>
+    <tr><td><code>VerifyPaymentRequest</code></td><td>Payment verification request</td></tr>
+    <tr><td><code>PaymentStatusResponse</code></td><td>Status endpoint ka response</td></tr>
+    <tr><td><code>WebhookPayload</code></td><td>Razorpay webhook body</td></tr>
+  </table>
+  <p><code>amount</code> required hai aur minimum <code>100</code> hai. Razorpay amount usually paise mein hota hai, isliye <code>100</code> ka matlab Rs. 1.00.</p>
+
+  <h2>11. services/razorpay.go - Razorpay Integration</h2>
+  <ul>
+    <li><code>CreateOrder</code>: Razorpay mein order create karta hai.</li>
+    <li><code>VerifyPaymentSignature</code>: payment signature validate karta hai.</li>
+    <li><code>VerifyWebhookSignature</code>: webhook signature validate karta hai.</li>
+    <li><code>FetchPayment</code>: Razorpay se payment fetch helper; current main flow mein use nahi ho raha.</li>
+    <li><code>GetKeyID</code>: frontend ko checkout open karne ke liye key id deta hai.</li>
+  </ul>
+  <pre>expected_signature = HMAC_SHA256(order_id + "|" + payment_id, key_secret)</pre>
+  <p>Agar expected signature aur Razorpay se aayi signature match karte hain, payment genuine maana jata hai.</p>
+
+  <h2>12. services/payment.go - Business Logic</h2>
+  <h3>CreateOrder</h3>
+  <ol>
+    <li>Request timeout 5 seconds set hota hai.</li>
+    <li>Agar <code>idempotency_key</code> diya hai, existing order check hota hai.</li>
+    <li>Currency empty hai to <code>INR</code> use hoti hai.</li>
+    <li>Receipt generate hoti hai.</li>
+    <li>Razorpay order create hota hai.</li>
+    <li>Razorpay order id DB mein save hoti hai.</li>
+    <li>Idempotency key background goroutine mein save hoti hai.</li>
+    <li>Response mein app order id, Razorpay order id, amount, currency, status aur key id return hota hai.</li>
+  </ol>
+  <h3>VerifyPayment</h3>
+  <p>Frontend payment complete hone ke baad <code>razorpay_order_id</code>, <code>razorpay_payment_id</code>, aur <code>razorpay_signature</code> backend ko bhejta hai. Backend signature verify karta hai aur valid payment ko <code>paid</code> mark karta hai.</p>
+  <h3>GetPaymentStatus</h3>
+  <p>Razorpay order id ke basis par DB se order fetch karta hai aur current status return karta hai.</p>
+  <h3>ProcessWebhookPayment</h3>
+  <p><code>payment.captured</code> par order <code>paid</code>, aur <code>payment.failed</code> par order <code>failed</code> mark hota hai.</p>
+
+  <h2>13. handlers/order.go - Create Order API</h2>
+  <p>Endpoint: <code>POST /api/v1/orders</code></p>
+  <p>Handler JSON body bind/validate karta hai, <code>paymentService.CreateOrder(...)</code> call karta hai, success par <code>201 Created</code> return karta hai, error par JSON error return karta hai.</p>
+  <pre>{
+  "amount": 50000,
+  "currency": "INR",
+  "idempotency_key": "unique-key-001"
+}</pre>
+  <p><code>50000</code> ka matlab Rs. 500.00 hai.</p>
+
+  <h2>14. handlers/payment.go - Verify Payment Aur Status API</h2>
+  <p>Endpoints:</p>
+  <pre>POST /api/v1/payments/verify
+GET  /api/v1/payments/:order_id</pre>
+  <p>Verify endpoint Razorpay checkout ke baad signature verify karta hai. Status endpoint mein <code>order_id</code> Razorpay order id hai, internal UUID nahi.</p>
+
+  <h2>15. handlers/webhook.go - Razorpay Webhook</h2>
+  <p>Endpoint: <code>POST /api/v1/webhook</code></p>
+  <p>Webhook ka matlab Razorpay backend tumhare backend ko event push karta hai. Yeh backup confirmation deta hai, especially jab frontend verify call miss ho jaye ya user browser close kar de.</p>
+  <ol>
+    <li>Raw request body read hoti hai.</li>
+    <li>Agar <code>WEBHOOK_SECRET</code> set hai, <code>X-Razorpay-Signature</code> verify hoti hai.</li>
+    <li>JSON payload parse hota hai.</li>
+    <li>Event type check hota hai.</li>
+    <li><code>payment.captured</code> par order <code>paid</code>.</li>
+    <li><code>payment.failed</code> par order <code>failed</code>.</li>
+  </ol>
+  <div class="note">Current code processing error par bhi HTTP 200 return karta hai taaki Razorpay retry na kare. Production mein is decision ko carefully evaluate karna chahiye.</div>
+
+  <h2>16. middleware/auth.go - Common HTTP Middleware</h2>
+  <table>
+    <tr><th>Middleware</th><th>Kaam</th></tr>
+    <tr><td><code>APIKeyAuth</code></td><td>Protected APIs ke liye <code>X-API-Key</code> header check karta hai.</td></tr>
+    <tr><td><code>RequestLogger</code></td><td>Har request ka method, path, client IP, status code aur duration log karta hai.</td></tr>
+    <tr><td><code>CORS</code></td><td>Browser frontend ko API call karne allow karta hai.</td></tr>
+    <tr><td><code>Recovery</code></td><td>Panic aane par service crash hone ke bajay JSON error return karta hai.</td></tr>
+  </table>
+  <p>Agar <code>API_KEY</code> config empty hai, auth skip hoti hai. Development mein okay, production mein risky.</p>
+
+  <h2>17. End-to-End Payment Flow</h2>
+  <pre class="flow">1. User checkout page par Pay button click karta hai
+2. Frontend -> payments-service: POST /api/v1/orders
+3. payments-service -> Razorpay: create order
+4. Razorpay -> payments-service: razorpay_order_id
+5. payments-service -> DB: order save with status created
+6. payments-service -> Frontend: order data + key_id
+7. Frontend: Razorpay Checkout open karta hai
+8. User: card/UPI/netbanking se payment karta hai
+9. Razorpay -> Frontend: payment_id + signature
+10. Frontend -> payments-service: POST /api/v1/payments/verify
+11. payments-service: HMAC signature verify karta hai
+12. payments-service -> DB: status paid update karta hai
+13. Razorpay -> payments-service: webhook payment.captured as backup</pre>
+
+  <h2>18. API Summary</h2>
+  <table>
+    <tr><th>Method</th><th>Endpoint</th><th>Auth</th><th>Kaam</th></tr>
+    <tr><td>GET</td><td><code>/health</code></td><td>No</td><td>Service aur DB health check</td></tr>
+    <tr><td>POST</td><td><code>/api/v1/orders</code></td><td><code>X-API-Key</code></td><td>Razorpay order create</td></tr>
+    <tr><td>POST</td><td><code>/api/v1/payments/verify</code></td><td><code>X-API-Key</code></td><td>Payment signature verify</td></tr>
+    <tr><td>GET</td><td><code>/api/v1/payments/:order_id</code></td><td><code>X-API-Key</code></td><td>Payment/order status fetch</td></tr>
+    <tr><td>POST</td><td><code>/api/v1/webhook</code></td><td>Razorpay signature</td><td>Razorpay events receive</td></tr>
+  </table>
+
+  <h2>19. How To Run Locally</h2>
+  <pre>cd payments-service</pre>
+  <p>Example <code>.env</code>:</p>
+  <pre>RAZORPAY_KEY_ID=rzp_test_xxxxxxxxxx
+RAZORPAY_KEY_SECRET=your_razorpay_secret
+WEBHOOK_SECRET=your_webhook_secret
+DATABASE_URL=postgres://postgres:password@localhost:5432/payments_db
+PORT=8080
+API_KEY=your_internal_api_key</pre>
+  <pre>CREATE DATABASE payments_db;</pre>
+  <pre>go mod tidy
+go run main.go
+curl http://localhost:8080/health</pre>
+
+  <h2>20. Important Security Points</h2>
+  <ul>
+    <li><code>RAZORPAY_KEY_SECRET</code> frontend/browser mein kabhi expose mat karo.</li>
+    <li><code>API_KEY</code> strong random value rakho.</li>
+    <li><code>WEBHOOK_SECRET</code> set karo; warna webhook verification disabled rahegi.</li>
+    <li>CORS mein <code>*</code> ki jagah actual frontend domain allow karo.</li>
+    <li>HTTPS use karo.</li>
+    <li>Logs mein secret values print mat karo.</li>
+    <li>Payment status update idempotent rakho, because webhook aur frontend verify dono same payment update kar sakte hain.</li>
+  </ul>
+
+  <h2>21. Current Design Ki Practical Notes</h2>
+  <ul>
+    <li>Proper DB migrations add karo instead of app startup schema creation.</li>
+    <li><code>idempotency_key</code> save currently background goroutine mein hoti hai; immediate duplicate requests mein race possible hai.</li>
+    <li>Webhook processing error par 200 return hota hai; monitoring/alerting strong honi chahiye.</li>
+    <li><code>orders.status</code> plain string hai; DB check constraint add kar sakte ho.</li>
+    <li>Refund flow model mein status hai, but actual refund endpoint/service nahi hai.</li>
+    <li>Webhook payload ke liye more events support kar sakte ho.</li>
+    <li>Observability ke liye structured logs, metrics, tracing add kar sakte ho.</li>
+  </ul>
+
+  <h2>22. Simple Mental Model</h2>
+  <p>Is service ko ek payment counter samjho: customer frontend se bolta hai payment karni hai, service Razorpay se order banwata hai, customer Razorpay pe payment karta hai, backend proof/signature verify karta hai, database mein status update hota hai, aur webhook se extra confirmation milti hai.</p>
+
+  <h2>23. File-by-File One-Line Summary</h2>
+  <table>
+    <tr><th>File</th><th>Kaam</th></tr>
+    <tr><td><code>main.go</code></td><td>App boot, DB connect, routes setup, server start/shutdown</td></tr>
+    <tr><td><code>config/config.go</code></td><td><code>.env</code>/environment se config load</td></tr>
+    <tr><td><code>db/postgres.go</code></td><td>PostgreSQL connection pool, schema init, health check</td></tr>
+    <tr><td><code>models/order.go</code></td><td>Request/response/webhook/order structs</td></tr>
+    <tr><td><code>services/razorpay.go</code></td><td>Razorpay order creation and signature verification</td></tr>
+    <tr><td><code>services/payment.go</code></td><td>Core payment business logic</td></tr>
+    <tr><td><code>handlers/order.go</code></td><td>Create order HTTP endpoint</td></tr>
+    <tr><td><code>handlers/payment.go</code></td><td>Verify payment and get status endpoints</td></tr>
+    <tr><td><code>handlers/webhook.go</code></td><td>Razorpay webhook endpoint</td></tr>
+    <tr><td><code>middleware/auth.go</code></td><td>API key auth, logging, CORS, recovery</td></tr>
+    <tr><td><code>test_api.http</code></td><td>Manual API testing requests</td></tr>
+    <tr><td><code>README.md</code></td><td>Setup and usage documentation</td></tr>
+    <tr><td><code>go.mod</code></td><td>Go module and dependency list</td></tr>
+  </table>
+
+  <h2>24. Ek Complete Example</h2>
+  <pre>POST /api/v1/orders
+Content-Type: application/json
+X-API-Key: your_internal_api_key
+
+{
+  "amount": 50000,
+  "currency": "INR",
+  "idempotency_key": "checkout-123"
+}</pre>
+  <pre>{
+  "message": "order created",
+  "data": {
+    "order_id": "internal-db-uuid",
+    "razorpay_order_id": "order_XXXXXXXXXXXXXXX",
+    "amount": 50000,
+    "currency": "INR",
+    "status": "created",
+    "key_id": "rzp_test_xxxxxxxxxx"
+  }
+}</pre>
+  <pre>POST /api/v1/payments/verify
+Content-Type: application/json
+X-API-Key: your_internal_api_key
+
+{
+  "razorpay_order_id": "order_XXXXXXXXXXXXXXX",
+  "razorpay_payment_id": "pay_XXXXXXXXXXXXXXXX",
+  "razorpay_signature": "signature_from_razorpay"
+}</pre>
+  <pre>GET /api/v1/payments/order_XXXXXXXXXXXXXXX
+X-API-Key: your_internal_api_key</pre>
+
+  <h2>25. Final Summary</h2>
+  <p>Yeh <code>payments-service</code> ek independent Go microservice hai jo Razorpay payments ko securely handle karti hai. Frontend is service se order create karwata hai, Razorpay checkout payment leta hai, backend signature verify karta hai, aur PostgreSQL mein payment status maintain hota hai. Webhook backup confirmation ke liye hai. Code ka structure clean layers mein split hai: config, db, models, handlers, services, middleware.</p>
+  <p>Agar tumhe isko apni app mein use karna hai, to frontend/order service ko sirf HTTP APIs call karni hongi. Razorpay secret aur payment verification ka sensitive kaam backend ke andar rahega.</p>
+</body>
+</html>

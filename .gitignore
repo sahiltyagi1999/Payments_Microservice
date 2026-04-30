@@ -1,0 +1,35 @@
+# Environment variables — never commit secrets
+.env
+
+# Compiled binary
+payments-service
+payments-service.exe
+*.exe
+*.out
+
+# Go build cache
+/vendor/
+
+# Go test coverage
+*.test
+coverage.out
+coverage.html
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+
+# Temp files
+tmp/
+temp/
